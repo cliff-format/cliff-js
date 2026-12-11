@@ -40,6 +40,307 @@ function issue(line: number, category: IssueCategory, message: string, text = ""
   return { line, category, message, text };
 }
 
+const FORMATTER_TYPES = new Set([
+  "number",
+  "date",
+  "time",
+  "duration",
+  "spellout",
+  "ordinal",
+  "compact",
+  "skeleton",
+  "currency",
+  "percent",
+]);
+const PLURAL_SELECTORS = new Set(["zero", "one", "two", "few", "many", "other"]);
+
+function looksLikeMf2(text: string): boolean {
+  return ["{{", ".match", ".input", ".local"].some((marker) => text.includes(marker));
+}
+
+function findMatchingBrace(text: string, open: number, end: number): number {
+  let depth = 0;
+  let index = open;
+  while (index < end) {
+    if (text[index] === "\\") {
+      index += 2;
+      continue;
+    }
+    if (text[index] === "{") depth++;
+    else if (text[index] === "}") {
+      depth--;
+      if (depth === 0) return index;
+    }
+    index++;
+  }
+  return -1;
+}
+
+function findDoubleBraceClose(text: string, start: number): number {
+  let index = start;
+  while (index + 1 < text.length) {
+    if (text[index] === "\\") {
+      index += 2;
+      continue;
+    }
+    if (text[index] === "}" && text[index + 1] === "}") return index;
+    index++;
+  }
+  return -1;
+}
+
+function splitTopLevelIcu(text: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let index = 0;
+  while (index < text.length) {
+    const character = text[index] as string;
+    if (character === "\\") {
+      index += 2;
+      continue;
+    }
+    if (character === "{") depth++;
+    else if (character === "}") depth--;
+    else if (character === separator && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+    index++;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function validIcuSelector(selector: string, kind: string): boolean {
+  if (selector === "other") return true;
+  if (kind === "plural" || kind === "selectordinal") {
+    if (selector.length > 1 && selector[0] === "=") return /^[0-9]+$/.test(selector.slice(1));
+    return PLURAL_SELECTORS.has(selector);
+  }
+  return selector.length > 0;
+}
+
+function validateIcuBranches(text: string, kind: string): string | undefined {
+  let index = 0;
+  let hasBranch = false;
+  let hasOther = false;
+  while (index < text.length) {
+    while (index < text.length && /\s/.test(text[index] as string)) index++;
+    if (index >= text.length) break;
+    if (text[index] === "{") return "ICU branch has no selector";
+    const selectorStart = index;
+    while (index < text.length && !/\s/.test(text[index] as string) && text[index] !== "{") index++;
+    const selector = text.slice(selectorStart, index);
+    while (index < text.length && /\s/.test(text[index] as string)) index++;
+    if (index >= text.length || text[index] !== "{") {
+      if (selector.toLowerCase().startsWith("offset:")) continue;
+      return "ICU branch has no body";
+    }
+    const close = findMatchingBrace(text, index, text.length);
+    if (close < 0) return "unclosed ICU branch";
+    if (!validIcuSelector(selector, kind)) return `unknown ${kind} selector '${selector}'`;
+    hasBranch = true;
+    if (selector === "other") hasOther = true;
+    const error = validateIcuSequence(text, index + 1, close);
+    if (error !== undefined) return error;
+    index = close + 1;
+  }
+  if (!hasBranch) return `${kind} has no branches`;
+  if (!hasOther) return `${kind} has no 'other' branch`;
+  return undefined;
+}
+
+function validateIcuExpression(content: string): string | undefined {
+  if (content.trim().length === 0) return "empty ICU placeholder";
+  const parts = splitTopLevelIcu(content, ",");
+  if ((parts[0] as string).trim().length === 0) return "ICU placeholder has no argument";
+  if (parts.length === 1) return undefined;
+  const kind = (parts[1] as string).trim();
+  if (kind.length === 0) return "ICU placeholder has no type";
+  if (kind === "choice") return undefined;
+  if (kind === "plural" || kind === "selectordinal" || kind === "select") {
+    if (parts.length < 3) return `${kind} has no branches`;
+    return validateIcuBranches(parts.slice(2).join(","), kind);
+  }
+  if (!FORMATTER_TYPES.has(kind)) return `unknown ICU argument type '${kind}'`;
+  return undefined;
+}
+
+function validateIcuSequence(text: string, start: number, end: number): string | undefined {
+  let index = start;
+  while (index < end) {
+    if (text[index] === "\\") {
+      index += 2;
+      continue;
+    }
+    if (text[index] !== "{") {
+      index++;
+      continue;
+    }
+    const close = findMatchingBrace(text, index, end);
+    if (close < 0) return "unclosed ICU placeholder";
+    const error = validateIcuExpression(text.slice(index + 1, close));
+    if (error !== undefined) return error;
+    index = close + 1;
+  }
+  return undefined;
+}
+
+function validateMf2(text: string): string | undefined {
+  const match = text.indexOf(".match");
+  if (match < 0) return validateDoubleBracePatterns(text);
+  let index = match + ".match".length;
+  let hasPattern = false;
+  let hasFallback = false;
+  while (index < text.length) {
+    const open = text.indexOf("{{", index);
+    if (open < 0) break;
+    hasPattern = true;
+    if (text.slice(index, open).includes("*")) hasFallback = true;
+    const close = findDoubleBraceClose(text, open + 2);
+    if (close < 0) return "unclosed MF2 pattern";
+    const error = validateIcuSequence(text, open + 2, close);
+    if (error !== undefined) return error;
+    index = close + 2;
+  }
+  if (!hasPattern) return ".match has no pattern";
+  if (!hasFallback && text.slice(index).includes("*")) hasFallback = true;
+  if (!hasFallback) return ".match has no '*' fallback";
+  return undefined;
+}
+
+function validateDoubleBracePatterns(text: string): string | undefined {
+  let index = 0;
+  while (index < text.length) {
+    const open = text.indexOf("{{", index);
+    if (open < 0) break;
+    const close = findDoubleBraceClose(text, open + 2);
+    if (close < 0) return "unclosed MF2 pattern";
+    const error = validateIcuSequence(text, open + 2, close);
+    if (error !== undefined) return error;
+    index = close + 2;
+  }
+  return validateIcuSequence(text, 0, text.length);
+}
+
+function findIcuError(text: string): string | undefined {
+  return looksLikeMf2(text) ? validateMf2(text) : validateIcuSequence(text, 0, text.length);
+}
+
+function mf1Cells(
+  text: string,
+  start: number,
+  end: number,
+  pluralNumber: string | undefined,
+): number {
+  let total = 0;
+  let literal = "";
+  let index = start;
+  while (index < end) {
+    const character = text[index] as string;
+    if (character === "\\") {
+      if (index + 1 < end) {
+        literal += text[index + 1] as string;
+        index += 2;
+      } else {
+        literal += character;
+        index += 1;
+      }
+      continue;
+    }
+    if (character === "#" && pluralNumber !== undefined) {
+      literal += pluralNumber;
+      index += 1;
+      continue;
+    }
+    if (character !== "{") {
+      literal += character;
+      index += 1;
+      continue;
+    }
+    const close = findMatchingBrace(text, index, end);
+    if (close < 0) {
+      literal += character;
+      index += 1;
+      continue;
+    }
+    total += displayWidth(literal);
+    literal = "";
+    total += mf1Expression(text.slice(index + 1, close), pluralNumber);
+    index = close + 1;
+  }
+  total += displayWidth(literal);
+  return total;
+}
+
+function mf1Expression(content: string, pluralNumber: string | undefined): number {
+  const parts = splitTopLevelIcu(content, ",");
+  if (parts.length < 2) return 1;
+  const kind = (parts[1] as string).trim().toLowerCase();
+  if (kind !== "plural" && kind !== "selectordinal" && kind !== "select" && kind !== "choice") {
+    return 1;
+  }
+  if (parts.length < 3) return 1;
+  const widths = branchWidths(parts.slice(2).join(","), pluralNumber);
+  return widths.length === 0 ? 1 : Math.max(...widths);
+}
+
+function branchWidths(text: string, pluralNumber: string | undefined): number[] {
+  const widths: number[] = [];
+  let index = 0;
+  while (index < text.length) {
+    while (index < text.length && /\s/.test(text[index] as string)) index++;
+    if (index >= text.length) break;
+    if (text[index] === "{") {
+      const close = findMatchingBrace(text, index, text.length);
+      if (close < 0) break;
+      widths.push(mf1Cells(text, index + 1, close, pluralNumber));
+      index = close + 1;
+      continue;
+    }
+    const selectorStart = index;
+    while (index < text.length && !/\s/.test(text[index] as string) && text[index] !== "{") {
+      index++;
+    }
+    const selector = text.slice(selectorStart, index);
+    while (index < text.length && /\s/.test(text[index] as string)) index++;
+    if (index < text.length && text[index] === "{") {
+      const close = findMatchingBrace(text, index, text.length);
+      if (close < 0) break;
+      widths.push(mf1Cells(text, index + 1, close, pluralNumber));
+      index = close + 1;
+    } else if (selector.toLowerCase().startsWith("offset:")) {
+      continue;
+    } else {
+      break;
+    }
+  }
+  return widths;
+}
+
+function mf2Cells(text: string): number {
+  const match = text.indexOf(".match");
+  if (match < 0) return mf1Cells(text, 0, text.length, undefined);
+  let index = match + ".match".length;
+  let maximum = 0;
+  while (index < text.length) {
+    const open = text.indexOf("{{", index);
+    if (open < 0) break;
+    const close = findDoubleBraceClose(text, open + 2);
+    if (close < 0) break;
+    maximum = Math.max(maximum, mf1Cells(text, open + 2, close, undefined));
+    index = close + 2;
+  }
+  return maximum > 0 ? maximum : mf1Cells(text, 0, text.length, undefined);
+}
+
+function icuMaxCells(text: string): number {
+  if (!text.includes("{")) return displayWidth(text);
+  if (looksLikeMf2(text)) return mf2Cells(text);
+  return mf1Cells(text, 0, text.length, undefined);
+}
+
 function braceBalance(value: string, line: number): ValidationIssue[] {
   if (!value.includes("{") && !value.includes("}")) return [];
   let depth = 0;
@@ -60,6 +361,8 @@ function braceBalance(value: string, line: number): ValidationIssue[] {
   if (depth !== 0) {
     return [issue(line, "icu", `unbalanced ICU braces: ${depth} unclosed '{'`, value)];
   }
+  const error = findIcuError(value);
+  if (error !== undefined) return [issue(line, "icu", error, value)];
   return [];
 }
 
@@ -195,7 +498,7 @@ export function validateDocument(
   }
 
   const seenPaths = new Set<string>();
-  const firstEntry = new Map<string, { line: number; canonical: string }>();
+  const firstEntry = new Map<string, { line: number; canonical: string; source: string }>();
   const seenCanonical = new Set<string>();
 
   for (const group of document.groups) {
@@ -241,12 +544,12 @@ export function validateDocument(
           issue(
             entry.line,
             "id",
-            `duplicate entry id '${entry.id}': also declared on line ${first.line}; conflicting canonical IDs '${first.canonical}' and '${canonical}'`,
+            `duplicate entry id '${entry.id}': also declared on line ${first.line} (source '${first.source}'); conflicting canonical IDs '${first.canonical}' and '${canonical}'; this line (source '${entry.source ?? ""}')`,
             `<${entry.id}>`,
           ),
         );
       } else {
-        firstEntry.set(entry.id, { line: entry.line, canonical });
+        firstEntry.set(entry.id, { line: entry.line, canonical, source: entry.source ?? "" });
       }
       if (seenCanonical.has(canonical)) {
         issues.push(
@@ -328,27 +631,16 @@ export function validateDocument(
       if (options.checkWidth === true) {
         const maxWidth = effectiveMaxWidth(entry, group);
         if (maxWidth !== undefined && entry.target !== undefined) {
-          if (entry.target.includes("{") || entry.target.includes("}")) {
+          const cells = icuMaxCells(entry.target);
+          if (cells > maxWidth) {
             issues.push(
               issue(
                 entry.line,
                 "warning",
-                "width check skipped for a target containing ICU syntax; variant evaluation is not implemented",
+                `target display width ${cells} cells exceeds max-width ${maxWidth}: '${entry.target}'`,
                 entry.target,
               ),
             );
-          } else {
-            const cells = displayWidth(entry.target);
-            if (cells > maxWidth) {
-              issues.push(
-                issue(
-                  entry.line,
-                  "warning",
-                  `target display width ${cells} cells exceeds max-width ${maxWidth}: '${entry.target}'`,
-                  entry.target,
-                ),
-              );
-            }
           }
         }
       }
@@ -391,6 +683,22 @@ export function validateDocument(
   return issues;
 }
 
+function usesEqualsSeparator(line: string): boolean {
+  let quote: string | null = null;
+  let escaped = false;
+  for (const character of line) {
+    if (quote !== null) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') quote = character;
+    else if (character === ":" || character === "=") return character === "=";
+  }
+  return false;
+}
+
 function terminatorStyleIssues(text: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const lines = text.split("\n");
@@ -404,6 +712,21 @@ function terminatorStyleIssues(text: string): ValidationIssue[] {
           "style",
           `line ends with a '${split.terminators.at(-1) as string}' terminator; CLIFF 1.1 accepts it but style/README.md recommends not writing it`,
           raw.trim(),
+        ),
+      );
+    }
+    const stripped = raw.trim();
+    if (
+      stripped.length > 0 &&
+      !"[<\"'#".includes(stripped[0] as string) &&
+      usesEqualsSeparator(raw)
+    ) {
+      issues.push(
+        issue(
+          i + 1,
+          "style",
+          "line uses '=' as its field separator; style/README.md recommends ':'",
+          stripped,
         ),
       );
     }

@@ -4,6 +4,18 @@ All notable changes to the CLIFF JavaScript packages are recorded here. Each ver
 features that changed behaviour, the packaging and documentation work around them, and the notes
 that matter to people building against the library.
 
+## Unreleased
+
+### Changed
+
+- The strict version line accepts exactly one space between `CLIFF` and the version, matching the
+  ABNF and the other implementations; tolerant mode still repairs other spacing.
+- An entry marker with surrounding whitespace inside the angle brackets is rejected in strict mode
+  and normalized with a `name-normalized` correction in tolerant mode.
+- Core validation checks the structural form of ICU MF1/MF2 messages, not only brace balance.
+- `checkWidth` evaluates the longest plural/select/MF2 variant instead of skipping ICU targets.
+- Conformance documentation now records the behavior shared with `cliff-python` and `cliff-dotnet`.
+
 ## 0.2.0 — 2026-11-02
 
 ### New Features
