@@ -12,7 +12,7 @@ validateDocument(document: CliffDocument, options?: ValidateDocumentOptions): Va
 serialize(document: CliffDocument, options?: { version?: "1.0" | "1.1" }): string
 ```
 
-`parse` checks syntax and structure and throws `CliffParseError` on failure. Call `validate` for required fields, vocabularies, ICU balance, duplicate IDs, layout and width.
+`parse` checks syntax and structure and throws `CliffParseError` on failure. Call `validate` for required fields, vocabularies, ICU balance and duplicate IDs. Width and layout are recommendations: both are warnings, and width checks run only with `checkWidth: true`.
 
 `parseTolerant` applies the Appendix C repairs, records every correction and validates the repaired document. It throws `CliffValidationError` when hard errors remain.
 
