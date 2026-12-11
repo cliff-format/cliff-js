@@ -21,7 +21,7 @@ Use Git and GitHub.
 Format:
 
 ```text
-[AI] type(scope)!: English description
+type(scope)!: English description
 
 English body explaining why and what changed.
 
@@ -29,7 +29,7 @@ BREAKING CHANGE: English description of the incompatible change.
 Refs: #123
 ```
 
-- `[AI]` is optional. It is required for AI-generated or automated commits. All commits made by the implementation agent use it.
+- Do not add an `[AI]` prefix.
 - `type` is one of: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `style`, `chore`, `build`, `ci`, `revert`.
 - `scope` is optional and lowercase, for example `core`, `parser`, `tolerant`, `serializer`, `validator`, `json`, `fixtures`, `repo`, `ci`, `docs`, `deps`, `release`.
 - The description is imperative English, at most 72 characters, and does not end with a period.
@@ -41,10 +41,10 @@ Refs: #123
 Examples:
 
 ```text
-[AI] feat(core): add the CLIFF data model and identifiers
-[AI] fix(parser): reject markup instead of normalizing it
-[AI] docs(vcs): codify the English commit policy
-[AI] build(release): prepare v0.1.0
+feat(core): add the CLIFF data model and identifiers
+fix(parser): reject markup instead of normalizing it
+docs(vcs): codify the English commit policy
+build(release): prepare v0.1.0
 ```
 
 ## Branches and pull requests
@@ -81,7 +81,7 @@ Examples:
 1. Ensure `dev` is stable and all checks pass.
 2. On `dev`, set the root package version and every published package version to `X.Y.Z`.
 3. On `dev`, update the English `CHANGELOG.md` and `.github/release-notes/vX.Y.Z.md`.
-4. Commit with `[AI] build(release): prepare vX.Y.Z`.
+4. Commit with `build(release): prepare vX.Y.Z`.
 5. Run `pnpm verify`, `pnpm check:versions` and `pnpm check:package`.
 6. Open a release pull request from `dev` to `main` and run the full regression.
 7. Merge with a merge commit. Do not squash the release merge.

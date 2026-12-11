@@ -39,7 +39,7 @@ The heavy `CI` workflow is skipped when every changed file is documentation, a l
 
 Follow [docs/version-control.md](docs/version-control.md):
 
-- English Conventional Commits, optionally prefixed with `[AI]`.
+- English Conventional Commits. Do not add an `[AI]` prefix.
 - One logical change per commit.
 - `main` is the release branch; `dev` is the integration branch.
 - Create work branches from `dev`: `feature/<slug>`, `fix/<slug>`, `docs/<slug>`, `test/<slug>`, `refactor/<slug>`, `ci/<slug>`, `build/<slug>`, `chore/<slug>`, `perf/<slug>` or `style/<slug>`.
