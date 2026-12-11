@@ -4,7 +4,7 @@ All notable changes to the CLIFF JavaScript packages are recorded here. Each ver
 features that changed behaviour, the packaging and documentation work around them, and the notes
 that matter to people building against the library.
 
-## Unreleased
+## 0.2.1 — 2026-12-12
 
 ### Changed
 
