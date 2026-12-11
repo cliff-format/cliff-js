@@ -49,9 +49,9 @@ Follow [docs/version-control.md](docs/version-control.md):
 
 ## Release
 
-Releases are prepared on `dev`, merged into `main` with a release merge commit, tagged `vX.Y.Z` on `main`, and published by the release workflow. The GitHub Release body comes from `.github/release-notes/vX.Y.Z.md`. See [docs/version-control.md](docs/version-control.md).
+Releases are prepared on `dev`, merged into `main` with a release merge commit, tagged `vX.Y.Z` on `main`, and staged by the release workflow. A maintainer approves the staged packages on npm with 2FA. The GitHub Release body comes from `.github/release-notes/vX.Y.Z.md`. See [docs/version-control.md](docs/version-control.md).
 
-The release workflow can also be started manually from the Actions tab. Its `dry_run` input defaults to `true`; a real run must be dispatched from the matching annotated tag. The workflow skips a package version that already exists on npm, so a GitHub Release for an already manually published version is safe.
+The release workflow can also be started manually from the Actions tab. Its `dry_run` input defaults to `true`; a real run must be dispatched from the matching annotated tag. The workflow stages missing package versions; a maintainer then approves them on npm. A package version that already exists on npm is skipped.
 
 For the first release, publish manually, then configure the package's trusted publisher with `npm trust github`. See the package settings on npm for the exact repository, workflow and environment.
 
