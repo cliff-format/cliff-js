@@ -31,7 +31,7 @@ import {
   TAG_KEYS,
 } from "./vocabulary.js";
 
-const VERSION_RE = /^[ \t]*CLIFF[ \t]+(1\.0|1\.1)[ \t]*$/;
+const VERSION_RE = /^[ \t]*CLIFF (1\.0|1\.1)[ \t]*$/;
 const UNSUPPORTED_VERSION_RE = /^[ \t]*CLIFF[ \t]+(\S+)[ \t]*$/i;
 const TOLERANT_VERSION_RE = /^[ \t]*cliff[ \t]+(1\.(?:0|1)(?:\.\d+)*)[ \t]*$/i;
 const SECTION_RE = /^[ \t]*\[([^[\]]*)\][ \t]*$/;
@@ -447,9 +447,10 @@ export class Parser {
 
       const section = SECTION_RE.exec(line);
       if (section !== null) {
-        const rawPath = trimWsp(section[1] as string);
+        const rawPath = section[1] as string;
+        const trimmedPath = trimWsp(rawPath);
         if (this.tolerant) {
-          if (!pathBeginsWithIdentifier(rawPath)) {
+          if (!pathBeginsWithIdentifier(trimmedPath)) {
             if (
               this.lastContainer !== null &&
               this.lastKey !== null &&
@@ -508,18 +509,19 @@ export class Parser {
 
       const entry = ENTRY_RE.exec(line);
       if (entry !== null) {
-        const content = trimWsp(entry[1] as string);
+        const rawContent = entry[1] as string;
+        const content = trimWsp(rawContent);
         if (this.tolerant && !beginsWithIdentifier(content)) {
           this.fail("expected 'key: value' or 'key = value' field", lineNumber, raw);
         }
         if (this.currentGroup === undefined) {
           this.fail("entry declared before any [group] section", lineNumber, raw);
         }
-        let id = content;
+        let id = rawContent;
         if (this.tolerant) {
-          let unquoted = content;
-          if (startsQuote(unquoted)) {
-            unquoted = unquoteExactly(unquoted);
+          let unquoted = id;
+          if (startsQuote(content)) {
+            unquoted = unquoteExactly(content);
             this.correct(
               lineNumber,
               "name-quote",
@@ -741,7 +743,7 @@ export class Parser {
         assertStringLength(parsed, lineNumber, this.limits.maxStringLength);
       }
       if (key === "emotion" && Array.isArray(parsed) && parsed.length === 0) {
-        this.fail("emotion list must contain at least one tag", lineNumber, raw, "semantic");
+        this.fail("emotion list must contain at least one tag", lineNumber, raw, "syntax");
       }
       if (Array.isArray(parsed) && parsed.length > this.limits.maxListItems) {
         throw new CliffLimitError(
