@@ -37,37 +37,33 @@ The implementation applies Appendix C.2's seven relaxations:
 Collisions are handled deterministically under C.4. The default is to append `-2`, `-3`, ...;
 `onIdCollision: "error"` rejects instead.
 
-The implementation does **not** add the following leniencies found in `cliff-python`:
-
-- assuming a missing version line;
-- folding the case of a tag;
-- flattening a nested list.
-
-These are not part of Appendix C. A repeated tag or integer field cannot be merged and is rejected
-rather than dropped.
+The implementation does **not** add leniencies beyond Appendix C. A missing version line, tag-case
+folding, nested-list flattening and a repeated tag or integer field are refused rather than guessed.
 
 `parseTolerant` enforces C.6: it validates before returning, so a successful result serializes to a
 strictly valid document and is a canonical fixed point.
 
 ## ICU
 
-Core validation checks brace balance. The i18n full entry point additionally parses messages with
+Core validation checks brace balance and the structural form of MF1/MF2 messages (empty
+placeholders, unknown argument types, a plural/select branch without `other`, and an MF2 `.match`
+without a `*` fallback). The i18n full entry point additionally parses messages with
 `messageformat` / `@messageformat/icu-messageformat-1` and reports parse failures as
 `icu-error` diagnostics. Dialect detection follows CLIFF section 14 with an MF1 precedence check
 for plural/select messages whose closing braces resemble MF2 markers. The lite entry refuses
 complex ICU explicitly.
 
-## Differences from `cliff-python`
+## Shared behavior
 
-`cliff-python` is a behavioural reference, not a byte-for-byte compatibility requirement.
-Deliberate differences:
+`cliff-python`, `cliff-js` and `cliff-dotnet` agree on the observable contract: the same documents
+are accepted or refused, tolerant parsing applies only Appendix C, every repair is reported, and
+canonical serialization is stable. Width is an opt-in warning in all three, and ICU width evaluates
+the longest plural/select/MF2 variant with a one-cell representative placeholder.
 
-- Tolerant parsing implements only Appendix C; it does not guess a missing version, fold tag case or flatten nested lists.
-- Namespace and clan are normalized under C.2.5 when they violate the name rule.
-- Empty `emotion` lists, an empty `standard` file and ICU braces in header prose are reported under the specification's MUST requirements.
-- Input handling is stricter: unpaired surrogates, C0/C1 controls and non-SP/HTAB whitespace outside strings are rejected.
-- Width uses a generated UAX #11 table and grapheme clustering rather than the Python implementation's internal approximation.
-- ICU width variants are not evaluated statically. Runtime `width()` measures the rendered variant; core `checkWidth` skips ICU targets with a warning.
+Input handling is strict: unpaired surrogates, C0/C1 controls and non-SP/HTAB whitespace outside
+strings are rejected. Namespace and clan are normalized under C.2.5 when they violate the name
+rule. Empty `emotion` lists and an empty `standard` file are errors under the specification's MUST
+requirements, and ICU braces in header prose are checked.
 
 ## Known limitations
 

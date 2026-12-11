@@ -203,13 +203,13 @@ describe("validator edge cases", () => {
     expect(enforced.some((item) => item.category === "semantic")).toBe(true);
   });
 
-  it("checks width and skips ICU width", () => {
+  it("checks width and evaluates ICU width variants", () => {
     const tooWide = base.replace('target: "分辨率"', 'target: "分辨率分辨率"\nmax-width: 8');
     const issue = validate(tooWide, { checkWidth: true });
     expect(issue.some((item) => item.message.includes("display width"))).toBe(true);
-    const icu = base.replace('target: "分辨率"', 'target: "{count} 分辨率"\nmax-width: 8');
-    const skipped = validate(icu, { checkWidth: true });
-    expect(skipped.some((item) => item.message.includes("width check skipped"))).toBe(true);
+    const icu = base.replace('target: "分辨率"', 'target: "{count} 分辨率"\nmax-width: 7');
+    const evaluated = validate(icu, { checkWidth: true });
+    expect(evaluated.some((item) => item.message.includes("display width 8 cells"))).toBe(true);
   });
 
   it("reports glossary warnings", () => {
@@ -226,6 +226,43 @@ describe("validator edge cases", () => {
     const text = base.replace("status: final", "status: initial");
     const issues = validate(text);
     expect(issues.some((item) => item.message.includes("status is 'initial'"))).toBe(true);
+  });
+
+  it("rejects extra version whitespace strictly and repairs it tolerantly", () => {
+    const spaced = base.replace("CLIFF 1.1", "CLIFF  1.1");
+    expect(() => parse(spaced)).toThrow(CliffParseError);
+    const { document, corrections } = parseTolerant(spaced);
+    expect(document.specVersion).toBe("1.1");
+    expect(corrections.some((correction) => correction.category === "version")).toBe(true);
+  });
+
+  it("rejects entry whitespace strictly and repairs it tolerantly", () => {
+    const spaced = base.replace("<Resolution>", "< Resolution >");
+    expect(() => parse(spaced)).toThrow(CliffParseError);
+    const { document, corrections } = parseTolerant(spaced);
+    expect(document.groups[0]?.entries[0]?.id).toBe("Resolution");
+    expect(corrections.some((correction) => correction.category === "name-normalized")).toBe(true);
+  });
+
+  it("reports malformed ICU placeholders", () => {
+    const text = base.replace('target: "分辨率"', 'target: "{count, plural, one {x}}"');
+    const issues = validate(text);
+    expect(issues.some((item) => item.category === "icu")).toBe(true);
+  });
+
+  it("normalizes an empty section path in tolerant mode", () => {
+    const text = base.replace("[Video]", "[]");
+    const { document, corrections } = parseTolerant(text);
+    expect(document.groups[0]?.path).toBe("group");
+    expect(corrections.some((correction) => correction.category === "name-normalized")).toBe(true);
+  });
+
+  it("reports '=' as a style deviation", () => {
+    const text = base.replace("source: ", "source = ");
+    const issues = validate(text, { style: true });
+    expect(
+      issues.some((item) => item.category === "style" && item.message.includes("field separator")),
+    ).toBe(true);
   });
 });
 describe("additional coverage", () => {
@@ -245,6 +282,14 @@ describe("additional coverage", () => {
     expect(canonicalId("demo", "settings", "Video", "Resolution")).toBe(
       "demo.settings.Video.Resolution",
     );
+  });
+
+  it("rejects whitespace inside section brackets strictly and repairs it", () => {
+    const text = base.replace("[Video]", "[ Video ]");
+    expect(() => parse(text)).toThrow(CliffParseError);
+    const { document, corrections } = parseTolerant(text);
+    expect(document.groups[0]?.path).toBe("Video");
+    expect(corrections.some((correction) => correction.category === "name-normalized")).toBe(true);
   });
 
   it("covers identifiers helpers", async () => {
