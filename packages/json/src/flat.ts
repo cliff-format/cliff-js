@@ -7,6 +7,7 @@ import {
   createDocument,
   createExtensions,
   hasErrors,
+  inspectIdentity,
   isName,
   LANG_RE,
   normalizeIdentifier,
@@ -90,14 +91,14 @@ export function buildDocumentFromEntries(
     );
   }
 
-  const document = createDocument();
+  const document = createDocument("1.2");
   document.header.namespace = normalized.namespace;
   document.header.clan = normalized.clan;
   document.header.sourceLanguage = normalized.sourceLanguage;
   document.header.targetLanguage = normalized.targetLanguage;
   const warnings: ConversionWarning[] = [];
   const groups = new Map<string, CliffGroup>();
-  const usedEntryIds = new Set<string>();
+  const byGroup = new Map<string, Set<string>>();
 
   for (const item of entries) {
     if (item.value.length === 0) {
@@ -130,6 +131,8 @@ export function buildDocumentFromEntries(
         after: entryId,
       });
     }
+    const usedEntryIds = byGroup.get(groupPath) ?? new Set<string>();
+    byGroup.set(groupPath, usedEntryIds);
     if (usedEntryIds.has(entryId)) {
       const before = entryId;
       entryId = uniqueIdentifier(entryId, usedEntryIds);
@@ -207,6 +210,8 @@ export function toFlatJson(
   document: CliffDocument,
   options: JsonExportOptions = {},
 ): Record<string, string> {
+  if (document.specVersion === "1.2" && inspectIdentity(document).batches.flat().length)
+    throw new CliffModelError("ambiguous document identity");
   const style = options.keyStyle ?? "canonical";
   const chosen = options.value ?? "target";
   const fallback = options.fallbackToSource ?? false;

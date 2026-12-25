@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/cliff-format/cliff-js/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/cliff-format/cliff-js/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/cliff-format/cliff/blob/main/spec/cliff-1.1.0.md"><img alt="CLIFF 1.0 | 1.1" src="https://img.shields.io/badge/CLIFF-1.0%20%7C%201.1-2ea043"></a>
+  <a href="https://github.com/cliff-format/cliff/blob/main/spec/cliff-1.2.0.md"><img alt="CLIFF 1.0 | 1.1 | 1.2" src="https://img.shields.io/badge/CLIFF-1.0%20%7C%201.1%20%7C%201.2-2ea043"></a>
   <img alt="Node.js 22+" src="https://img.shields.io/badge/node-%E2%89%A522-339933">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-2ea043"></a>
   <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue">
@@ -29,12 +29,33 @@ converters, a CLIFF-native web runtime, a DeepSeek translation client and a Vite
 | --- | --- |
 | **Parse** | Strict mode rejects exactly what the grammar rejects; tolerant mode applies the seven documented repairs of Appendix C and reports each one. |
 | **Serialize** | Canonical output that round-trips, preserving the specification version the document declared. |
-| **Validate** | Required fields, closed vocabularies, status rules, duplicate IDs, ICU brace balance, layout, display width, and style. |
+| **Validate** | Required fields, closed vocabularies, status rules, duplicate IDs, declared message formats, layout, display width, and style. |
 | **Convert** | Lossless CLIFF-shaped JSON, plus flat and nested JSON for runtime resources. |
 | **Typed and browser-first** | ESM, CommonJS and .d.ts from one source; no runtime dependencies and no Node built-ins in the browser entry points. |
 
-The implementation targets CLIFF 1.1 and is checked against the normative examples of both 1.0
-and 1.1, plus the [cliff-test](https://github.com/cliff-format/cliff-test) conformance fixtures.
+The conformance suite includes CLIFF 1.0, 1.1 and 1.2 documents.
+
+## CLIFF 1.2 documents
+
+New documents use `CLIFF 1.2`. Saving a parsed 1.0 or 1.1 document retains its
+version. Legacy groups remain independent and each message side keeps its own
+interpretation. A native save fails if an edit violates that version's rules.
+
+In 1.2, `format` defaults to `plain`. Set `format: mf1` or `format: mf2` to
+interpret both `source` and `target` as patterns. A present empty translation
+stays empty. Entries in different groups can share a short ID. Use the complete,
+case-sensitive ID when matching translations.
+
+Use `resolveEntry(document, group, entry)` to read effective metadata after editing.
+The resolver includes declared ancestors even when they follow the child.
+An ordinary `context` appends text, `context:: "Local"` replaces it and
+`context::` clears it. Serialization preserves the local declarations.
+
+Call `checkRenderedWidth` with the cell limit and rendered samples. Supply a
+tab size when the output contains tabs. Mark coverage complete only after the
+host has exercised every reachable path. A successful sample check covers the
+supplied inputs. Deployment checks also require the host's locales, argument
+contracts and formatter registry.
 
 ## Packages
 
@@ -350,8 +371,8 @@ started manually from the Actions tab.
 
 ## Links
 
-- [CLIFF specification](https://github.com/cliff-format/cliff/blob/main/spec/cliff-1.1.0.md)
-- [CLIFF ABNF](https://github.com/cliff-format/cliff/blob/main/spec/abnf/cliff-1.1.abnf)
+- [CLIFF specification](https://github.com/cliff-format/cliff/blob/main/spec/cliff-1.2.0.md)
+- [CLIFF ABNF](https://github.com/cliff-format/cliff/blob/main/spec/abnf/cliff-1.2.abnf)
 - [Conformance fixtures](https://github.com/cliff-format/cliff-test/tree/main/tests/fixtures)
 - [Conformance notes](docs/conformance.md)
 - [Web localization design](docs/web-localization.md)

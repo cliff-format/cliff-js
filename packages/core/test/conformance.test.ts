@@ -36,6 +36,7 @@ describe("specification examples", () => {
   const files = [
     ...filesIn(join(ROOT, "examples", "cliff-1.0.0")),
     ...filesIn(join(ROOT, "examples", "cliff-1.1.0")),
+    ...filesIn(join(ROOT, "examples", "cliff-1.2.0")),
   ];
 
   it("has examples", () => {
