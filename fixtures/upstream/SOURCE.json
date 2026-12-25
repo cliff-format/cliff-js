@@ -1,7 +1,7 @@
 {
   "cliff": {
     "repository": "https://github.com/cliff-format/cliff",
-    "commit": "d82afc0115f055e1d41d604a07f3889d87fa448d",
+    "commit": "425ea04801bac6c2fb3050a18aa1167c89987192",
     "paths": [
       "spec/examples",
       "references"
@@ -10,9 +10,10 @@
   },
   "cliff-test": {
     "repository": "https://github.com/cliff-format/cliff-test",
-    "commit": "b7f70642b77e23c4b710e8f4dc9383c843e55534",
+    "commit": "a400fa862cb1c298623500a50a26f1ffb3fec286",
     "paths": [
-      "tests/fixtures"
+      "tests/fixtures",
+      "tests/conformance/1.2"
     ],
     "license": "MIT"
   }

@@ -33,6 +33,7 @@ export interface IcuAnalysis {
 }
 
 export interface IcuFormatOptions {
+  dialect?: IcuDialect;
   currency?: string;
   timeZone?: string;
 }

@@ -1,6 +1,6 @@
 # @cliff-format/json
 
-JSON converters for CLIFF 1.0 / 1.1.
+JSON converters for CLIFF 1.0 / 1.1 / 1.2.
 
 ## Install
 

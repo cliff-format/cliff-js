@@ -1,8 +1,24 @@
-export type SpecVersion = "1.0" | "1.1";
+export type SpecVersion = "1.0" | "1.1" | "1.2";
+export type MessageDialect = "plain" | "mf1" | "mf2";
+export interface Declarations {
+  format?: MessageDialect;
+  operations?: Record<string, "assign" | "replace" | "clear">;
+  marker?: string;
+}
+export interface Conflict {
+  code: "group.duplicate" | "id.duplicate";
+  key: string;
+  positions: { line: number; column: number; text: string }[];
+}
 
 export type CliffInput = string | Uint8Array;
 
 export type IssueCategory =
+  | "group.duplicate"
+  | "id.duplicate"
+  | "message.syntax"
+  | "message.model"
+  | "incomplete"
   | "syntax"
   | "semantic"
   | "vocabulary"
@@ -14,6 +30,7 @@ export type IssueCategory =
   | "style";
 
 export interface ValidationIssue {
+  conflict?: Conflict;
   line: number;
   category: IssueCategory;
   message: string;
@@ -47,7 +64,7 @@ export function hasErrors(issues: readonly ValidationIssue[]): boolean {
   return issues.some((issue) => !isAdvisory(issue));
 }
 
-export interface CliffHeader {
+export interface CliffHeader extends Declarations {
   namespace: string;
   clan: string;
   sourceLanguage: string;
@@ -61,7 +78,7 @@ export interface CliffHeader {
   extensions: Record<string, string>;
 }
 
-export interface CliffGroup {
+export interface CliffGroup extends Declarations {
   path: string;
   line: number;
   context?: string;
@@ -72,7 +89,7 @@ export interface CliffGroup {
   extensions: Record<string, string>;
 }
 
-export interface CliffEntry {
+export interface CliffEntry extends Declarations {
   id: string;
   line: number;
   source?: string;
@@ -122,7 +139,7 @@ export function createHeader(): CliffHeader {
   };
 }
 
-export function createDocument(specVersion: SpecVersion = "1.1"): CliffDocument {
+export function createDocument(specVersion: SpecVersion = "1.2"): CliffDocument {
   return {
     specVersion,
     header: createHeader(),

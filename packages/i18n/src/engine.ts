@@ -296,10 +296,17 @@ export class I18nImpl implements I18n<string>, I18nRuntime {
   format(
     message: string,
     params: Params = {},
-    options: { locale?: string; currency?: string; timeZone?: string } = {},
+    options: {
+      dialect?: "plain" | "mf1" | "mf2";
+      locale?: string;
+      currency?: string;
+      timeZone?: string;
+    } = {},
   ): string {
     const locale = options.locale ?? this.currentLocale;
-    const icuOptions: { currency?: string; timeZone?: string } = {};
+    const icuOptions: { dialect?: "plain" | "mf1" | "mf2"; currency?: string; timeZone?: string } =
+      {};
+    if (options.dialect) icuOptions.dialect = options.dialect;
     if (options.currency !== undefined) icuOptions.currency = options.currency;
     if (options.timeZone !== undefined) icuOptions.timeZone = options.timeZone;
     try {
@@ -328,10 +335,17 @@ export class I18nImpl implements I18n<string>, I18nRuntime {
   formatToParts(
     message: string,
     params: Params = {},
-    options: { locale?: string; currency?: string; timeZone?: string } = {},
+    options: {
+      dialect?: "plain" | "mf1" | "mf2";
+      locale?: string;
+      currency?: string;
+      timeZone?: string;
+    } = {},
   ) {
     const locale = options.locale ?? this.currentLocale;
-    const icuOptions: { currency?: string; timeZone?: string } = {};
+    const icuOptions: { dialect?: "plain" | "mf1" | "mf2"; currency?: string; timeZone?: string } =
+      {};
+    if (options.dialect) icuOptions.dialect = options.dialect;
     if (options.currency !== undefined) icuOptions.currency = options.currency;
     if (options.timeZone !== undefined) icuOptions.timeZone = options.timeZone;
     try {

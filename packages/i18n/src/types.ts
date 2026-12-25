@@ -131,6 +131,7 @@ export interface ResolvedEntryId {
 }
 
 export interface MessageRecord {
+  format?: "plain" | "mf1" | "mf2";
   canonical: string;
   namespace: string;
   clan: string;
@@ -201,6 +202,7 @@ export interface CommitOptions {
 
 export interface MessageBuilder<S extends MessageState = { source: false; type: false }> {
   source(text: string, params?: Params): MessageBuilder<{ source: true; type: S["type"] }>;
+  format(dialect: "mf1" | "mf2" | "plain"): MessageBuilder<S>;
   type(tag: TypeTag): MessageBuilder<{ source: S["source"]; type: true }>;
   typeFromGroup: S extends { source: true; type: false }
     ? () => MessageBuilder<{ source: true; type: true }>
@@ -280,6 +282,7 @@ export interface I18nOptions {
 }
 
 export interface TranslatedDraft {
+  format?: "mf1" | "mf2" | "plain";
   source?: string;
   target?: string;
   type?: string;
@@ -354,12 +357,22 @@ export interface I18n<EntryIds extends string = string> {
   format(
     message: string,
     params?: Params,
-    options?: { locale?: string; currency?: string; timeZone?: string },
+    options?: {
+      dialect?: "plain" | "mf1" | "mf2";
+      locale?: string;
+      currency?: string;
+      timeZone?: string;
+    },
   ): string;
   formatToParts(
     message: string,
     params?: Params,
-    options?: { locale?: string; currency?: string; timeZone?: string },
+    options?: {
+      dialect?: "plain" | "mf1" | "mf2";
+      locale?: string;
+      currency?: string;
+      timeZone?: string;
+    },
   ): MessagePart[];
 }
 

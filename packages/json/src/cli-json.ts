@@ -5,6 +5,7 @@ import {
   CliffModelError,
   createDocument,
   createExtensions,
+  type Declarations,
   type SpecVersion,
 } from "@cliff-format/core";
 
@@ -67,6 +68,27 @@ export function isCliffObject(value: unknown): value is CliJsonObject {
   return isRecord(value) && isRecord(value.header) && Array.isArray(value.groups);
 }
 
+function readDeclarations(raw: Record<string, unknown>, target: Declarations) {
+  const format = optionalString(raw, "format");
+  if (format !== undefined) {
+    if (format !== "plain" && format !== "mf1" && format !== "mf2")
+      throw new CliffModelError("invalid format");
+    target.format = format;
+  }
+  if (raw.operations !== undefined) {
+    if (!isRecord(raw.operations)) throw new CliffModelError("invalid operations");
+    const ops: NonNullable<Declarations["operations"]> = Object.create(null);
+    for (const [key, op] of Object.entries(raw.operations)) {
+      if (op !== "assign" && op !== "replace" && op !== "clear")
+        throw new CliffModelError("invalid operation");
+      if (op !== "assign" && !["format", "type", "emotion", "context", "max-width"].includes(key))
+        throw new CliffModelError("invalid operator");
+      ops[key] = op;
+    }
+    target.operations = ops;
+  }
+}
+
 export function toCliJson(document: CliffDocument): CliJsonObject {
   const header = document.header;
   const headerData: Record<string, unknown> = {
@@ -81,6 +103,8 @@ export function toCliJson(document: CliffDocument): CliJsonObject {
   if (header.info !== undefined) headerData.info = header.info;
   if (header.standard !== undefined) headerData.standard = header.standard;
   if (header.dependency.length > 0) headerData.dependency = [...header.dependency];
+  if (header.format !== undefined) headerData.format = header.format;
+  if (header.operations) headerData.operations = { ...header.operations };
   if (Object.keys(header.extensions).length > 0) headerData.extensions = { ...header.extensions };
 
   const groups = document.groups.map((group) => {
@@ -89,6 +113,8 @@ export function toCliJson(document: CliffDocument): CliJsonObject {
     if (group.type !== undefined) groupData.type = group.type;
     if (group.emotion.length > 0) groupData.emotion = [...group.emotion];
     if (group.maxWidth !== undefined) groupData["max-width"] = group.maxWidth;
+    if (group.format !== undefined) groupData.format = group.format;
+    if (group.operations) groupData.operations = { ...group.operations };
     if (Object.keys(group.extensions).length > 0) {
       groupData.extensions = { ...group.extensions };
     }
@@ -103,6 +129,8 @@ export function toCliJson(document: CliffDocument): CliJsonObject {
       if (entry.maxWidth !== undefined) entryData["max-width"] = entry.maxWidth;
       if (entry.reference.length > 0) entryData.reference = [...entry.reference];
       if (entry.reviewer !== undefined) entryData.reviewer = entry.reviewer;
+      if (entry.format !== undefined) entryData.format = entry.format;
+      if (entry.operations) entryData.operations = { ...entry.operations };
       if (Object.keys(entry.extensions).length > 0) {
         entryData.extensions = { ...entry.extensions };
       }
@@ -124,12 +152,13 @@ export function fromCliJson(value: unknown): CliffDocument {
   }
   const headerData = value.header;
   const document = createDocument(
-    value["spec-version"] === "1.0" ? "1.0" : value["spec-version"] === "1.1" ? "1.1" : "1.1",
+    value["spec-version"] === "1.0" ? "1.0" : value["spec-version"] === "1.2" ? "1.2" : "1.1",
   );
   if (
     value["spec-version"] !== undefined &&
     value["spec-version"] !== "1.0" &&
-    value["spec-version"] !== "1.1"
+    value["spec-version"] !== "1.1" &&
+    value["spec-version"] !== "1.2"
   ) {
     throw new CliffModelError(`unsupported spec-version '${String(value["spec-version"])}'`);
   }
@@ -158,6 +187,7 @@ export function fromCliJson(value: unknown): CliffDocument {
   document.header.dependency = stringArray(headerData.dependency, "header.dependency");
   document.header.extensions = extensions(headerData.extensions, "header.extensions");
 
+  readDeclarations(headerData, document.header);
   for (const rawGroup of value.groups) {
     if (!isRecord(rawGroup)) throw new CliffModelError("each group must be an object");
     const path = ownString(rawGroup, "path", "group.path");
@@ -168,6 +198,7 @@ export function fromCliJson(value: unknown): CliffDocument {
       entries: [],
       extensions: extensions(rawGroup.extensions, "group.extensions"),
     };
+    readDeclarations(rawGroup, group);
     const groupContext = optionalString(rawGroup, "context");
     if (groupContext !== undefined) group.context = groupContext;
     const groupType = optionalString(rawGroup, "type");
@@ -194,6 +225,7 @@ export function fromCliJson(value: unknown): CliffDocument {
         const item = optionalString(rawEntry, key);
         if (item !== undefined) entry[key] = item;
       }
+      readDeclarations(rawEntry, entry);
       const entryWidth = rawEntry["max-width"];
       if (entryWidth !== undefined && entryWidth !== null) {
         if (typeof entryWidth !== "number" || !Number.isInteger(entryWidth)) {

@@ -9,6 +9,7 @@ import {
 import { normalizeInput } from "./input.js";
 import { layoutFindings } from "./layout.js";
 import { resolveLimits } from "./limits.js";
+import { messageError } from "./messages.js";
 import type {
   CliffDocument,
   CliffEntry,
@@ -18,6 +19,7 @@ import type {
   ValidationIssue,
 } from "./model.js";
 import { canonicalId, type ParseOptions, parseInternal } from "./parser.js";
+import { declarationIssues, languageTag, resolveEntry } from "./revision.js";
 import {
   EMOTION_TAGS,
   GLOSSARY_TYPES,
@@ -311,7 +313,6 @@ function branchWidths(text: string, pluralNumber: string | undefined): number[] 
       widths.push(mf1Cells(text, index + 1, close, pluralNumber));
       index = close + 1;
     } else if (selector.toLowerCase().startsWith("offset:")) {
-      continue;
     } else {
       break;
     }
@@ -456,17 +457,27 @@ export function validateDocument(
   if (header.clan.length > 0 && !isName(header.clan)) {
     issues.push(issue(0, "id", `invalid clan '${header.clan}'`));
   }
-  if (header.sourceLanguage.length > 0 && !LANG_RE.test(header.sourceLanguage)) {
+  if (
+    header.sourceLanguage.length > 0 &&
+    !(document.specVersion === "1.2"
+      ? languageTag(header.sourceLanguage)
+      : LANG_RE.test(header.sourceLanguage))
+  ) {
     issues.push(issue(0, "semantic", `invalid source-language '${header.sourceLanguage}'`));
   }
-  if (header.targetLanguage.length > 0 && !LANG_RE.test(header.targetLanguage)) {
+  if (
+    header.targetLanguage.length > 0 &&
+    !(document.specVersion === "1.2"
+      ? languageTag(header.targetLanguage)
+      : LANG_RE.test(header.targetLanguage))
+  ) {
     issues.push(issue(0, "semantic", `invalid target-language '${header.targetLanguage}'`));
   }
   if (!VARIANT_TAGS.has(header.variant)) {
     issues.push(issue(0, "vocabulary", badTag("variant", header.variant, VARIANT_TAGS)));
   }
   if (
-    header.variant === "standard" &&
+    (document.specVersion === "1.2" || header.variant === "standard") &&
     document.groups.every((group) => group.entries.length === 0)
   ) {
     issues.push(issue(0, "semantic", "standard variant file has no entries"));
@@ -497,6 +508,9 @@ export function validateDocument(
     );
   }
 
+  const modern = document.specVersion === "1.2";
+  const groups = new Map(document.groups.map((g) => [g.path, g]));
+  if (modern) issues.push(...declarationIssues(document));
   const seenPaths = new Set<string>();
   const firstEntry = new Map<string, { line: number; canonical: string; source: string }>();
   const seenCanonical = new Set<string>();
@@ -505,7 +519,7 @@ export function validateDocument(
     if (group.path.length === 0 || !group.path.split(".").every((segment) => isName(segment))) {
       issues.push(issue(group.line, "id", `invalid section path '[${group.path}]'`));
     }
-    if (seenPaths.has(group.path)) {
+    if (!modern && seenPaths.has(group.path)) {
       issues.push(
         issue(group.line, "id", `duplicate section path '[${group.path}]'`, `[${group.path}]`),
       );
@@ -530,7 +544,8 @@ export function validateDocument(
     ) {
       issues.push(issue(group.line, "semantic", "max-width must be a positive integer"));
     }
-    if (group.context !== undefined) issues.push(...braceBalance(group.context, group.line));
+    if (!modern && group.context !== undefined)
+      issues.push(...braceBalance(group.context, group.line));
     issues.push(...extensionIssues(group.extensions, group.line, "group"));
 
     for (const entry of group.entries) {
@@ -539,7 +554,7 @@ export function validateDocument(
       }
       const canonical = canonicalId(header.namespace, header.clan, group.path, entry.id);
       const first = firstEntry.get(entry.id);
-      if (first !== undefined) {
+      if (!modern && first !== undefined) {
         issues.push(
           issue(
             entry.line,
@@ -551,7 +566,7 @@ export function validateDocument(
       } else {
         firstEntry.set(entry.id, { line: entry.line, canonical, source: entry.source ?? "" });
       }
-      if (seenCanonical.has(canonical)) {
+      if (!modern && seenCanonical.has(canonical)) {
         issues.push(
           issue(entry.line, "id", `duplicate canonical id '${canonical}'`, `<${entry.id}>`),
         );
@@ -568,7 +583,8 @@ export function validateDocument(
           issue(entry.line, "semantic", `entry '${entry.id}' is missing required field 'status'`),
         );
       }
-      const resolvedType = effectiveType(entry, group);
+      const resolved = resolveEntry(document, group, entry, groups);
+      const resolvedType = resolved.type;
       if (resolvedType === undefined) {
         issues.push(
           issue(
@@ -618,20 +634,41 @@ export function validateDocument(
           issues.push(issue(entry.line, "warning", "target is present but status is 'initial'"));
         }
       }
-      for (const [, value] of [
+      for (const [side, value] of [
         ["source", entry.source],
         ["target", entry.target],
         ["context", entry.context],
         ["reviewer", entry.reviewer],
       ] as const) {
-        if (value !== undefined) issues.push(...braceBalance(value, entry.line));
+        if (value === undefined) continue;
+        if (!modern) issues.push(...braceBalance(value, entry.line));
+        else if (side === "source" || side === "target") {
+          const category = messageError(resolved.format ?? "plain", value);
+          if (category)
+            issues.push(
+              issue(
+                entry.line,
+                category,
+                "invalid " + side + " " + resolved.format + " message",
+                value,
+              ),
+            );
+        }
       }
       issues.push(...extensionIssues(entry.extensions, entry.line, "entry"));
 
       if (options.checkWidth === true) {
-        const maxWidth = effectiveMaxWidth(entry, group);
+        const maxWidth = resolved.maxWidth;
         if (maxWidth !== undefined && entry.target !== undefined) {
-          const cells = icuMaxCells(entry.target);
+          if (modern && (resolved.format !== "plain" || entry.target.includes("\t"))) {
+            issues.push(
+              issue(entry.line, "warning", "width incomplete without renderer or tab policy"),
+            );
+            continue;
+          }
+          const cells = modern
+            ? entry.target.split(/\r\n?|\n/).reduce((n, t) => Math.max(n, displayWidth(t)), 0)
+            : icuMaxCells(entry.target);
           if (cells > maxWidth) {
             issues.push(
               issue(
@@ -664,7 +701,7 @@ export function validateDocument(
   }
 
   for (const value of [header.title, header.info, header.standard]) {
-    if (value !== undefined) issues.push(...braceBalance(value, 0));
+    if (!modern && value !== undefined) issues.push(...braceBalance(value, 0));
   }
 
   if (options.style === true) {
