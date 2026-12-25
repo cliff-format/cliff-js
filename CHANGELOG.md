@@ -4,6 +4,13 @@ All notable changes to the CLIFF JavaScript packages are recorded here. Each ver
 features that changed behaviour, the packaging and documentation work around them, and the notes
 that matter to people building against the library.
 
+## 0.3.0 — 2026-12-25
+
+- Support CLIFF 1.2 documents with explicit message formats, recursive group
+  defaults, replacement and clearing, and whole-document duplicate diagnostics.
+- Default new documents to 1.2 and validate edits using the file's declared version.
+- Preserve empty targets and check the width of rendered samples.
+
 ## 0.2.1 — 2026-12-12
 
 ### Changed
