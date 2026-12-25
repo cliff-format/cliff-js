@@ -35,8 +35,8 @@ function simpleParts(message: string, values: Record<string, unknown>): MessageP
 
 export function createLiteIcu(): IcuRuntime {
   return {
-    format(message, _locale, values) {
-      const dialect = detectDialect(message);
+    format(message, _locale, values, options) {
+      const dialect = options?.dialect ?? detectDialect(message);
       if (dialect === "plain") return { text: message, errors: [] };
       if (!SIMPLE_MESSAGE.test(message)) {
         return { text: message, errors: [unsupported(message)] };
@@ -56,8 +56,8 @@ export function createLiteIcu(): IcuRuntime {
       });
       return { text, errors };
     },
-    formatToParts(message, _locale, values) {
-      const dialect = detectDialect(message);
+    formatToParts(message, _locale, values, options) {
+      const dialect = options?.dialect ?? detectDialect(message);
       if (dialect === "plain") {
         return { parts: [{ type: "literal", value: message }], errors: [] };
       }

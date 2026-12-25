@@ -19,6 +19,7 @@ import {
   type IssueCategory,
   type SpecVersion,
 } from "./model.js";
+import { resolveEntry } from "./revision.js";
 import {
   ENTRY_KEYS,
   GROUP_KEYS,
@@ -45,8 +46,8 @@ const ESCAPES: Record<string, string> = {
   "\\": "\\",
 };
 
-export const SUPPORTED_VERSIONS = ["1.0", "1.1"] as const;
-export const CANONICAL_VERSION: SpecVersion = "1.1";
+export const SUPPORTED_VERSIONS = ["1.0", "1.1", "1.2"] as const;
+export const CANONICAL_VERSION: SpecVersion = "1.2";
 
 export interface ParseOptions extends ResourceLimits {
   path?: string;
@@ -277,6 +278,25 @@ function parseGenericList(text: string): string[] {
   return items;
 }
 
+export function canonicalExtension(value: string): string {
+  const t = parseExtensionValue(value);
+  if (startsQuote(t)) return JSON.stringify(parseAdjacentStrings(t));
+  if (!t.startsWith("[")) return t;
+  const body = trimWsp(t.slice(1, -1));
+  return (
+    "[" +
+    (body
+      ? cleanListParts(body)
+          .map((raw) => {
+            const item = trimWsp(raw);
+            return startsQuote(item) ? JSON.stringify(unquoteExactly(item)) : item;
+          })
+          .join(", ")
+      : "") +
+    "]"
+  );
+}
+
 function parseExtensionValue(text: string): string {
   const trimmed = trimWsp(text);
   if (trimmed.length === 0) throw new CliffParseError("empty value");
@@ -390,7 +410,7 @@ function parseStrictValue(text: string, key: string): string | string[] | number
 export class Parser {
   private readonly doc: CliffDocument;
   private readonly lines: string[];
-  private readonly tolerant: boolean;
+  private tolerant: boolean;
   private readonly onIdCollision: "disambiguate" | "error";
   private readonly corrections: Correction[];
   private readonly limits: ResolvedLimits;
@@ -427,7 +447,17 @@ export class Parser {
     for (let index = 0; index < this.lines.length; index++) {
       const raw = this.lines[index] as string;
       const lineNumber = index + 1;
+      if (trimWsp(raw).startsWith("#")) {
+        this.lastContainer = null;
+        this.lastKey = null;
+        continue;
+      }
       const split = stripLineTerminator(raw);
+      if (
+        split.terminators &&
+        (this.doc.specVersion === "1.0" || trimWsp(split.body) === "CLIFF 1.0")
+      )
+        this.fail("1.0 forbids terminators", lineNumber, raw);
       if (split.extra > 0) {
         this.fail("at most one trailing ',' or ';' is allowed on a line", lineNumber, raw);
       }
@@ -490,7 +520,12 @@ export class Parser {
         }
 
         if (!isValidGroupPath(rawPath)) {
-          if (this.lastContainer !== null && this.lastKey !== null && LIST_KEYS.has(this.lastKey)) {
+          if (
+            this.lastContainer !== null &&
+            this.lastKey !== null &&
+            (LIST_KEYS.has(this.lastKey) ||
+              (this.doc.specVersion === "1.2" && this.lastKey.startsWith("x-")))
+          ) {
             // A bare list continuation can look like a section line; fall through.
           } else {
             this.fail(
@@ -570,6 +605,7 @@ export class Parser {
         this.entryCount++;
         const created: CliffEntry = {
           id,
+          ...(this.doc.specVersion === "1.2" ? { marker: raw } : {}),
           line: lineNumber,
           emotion: [],
           reference: [],
@@ -615,6 +651,28 @@ export class Parser {
 
       if (tolerantQuotedKey === null && this.lastContainer !== null && this.lastKey !== null) {
         const stripped = trimWsp(line);
+        if (
+          this.doc.specVersion === "1.2" &&
+          this.lastKey.startsWith("x-") &&
+          (startsQuote(stripped) || stripped.startsWith("["))
+        ) {
+          const previous = this.lastContainer.extensions[this.lastKey] as string;
+          const next = this.located(lineNumber, raw, () => canonicalExtension(stripped));
+          let combined: string;
+          if (startsQuote(previous) && startsQuote(next))
+            combined = previous.slice(0, -1) + next.slice(1);
+          else if (previous.startsWith("[") && next.startsWith("["))
+            combined =
+              "[" + [previous.slice(1, -1), next.slice(1, -1)].filter(Boolean).join(", ") + "]";
+          else
+            throw new CliffParseError("incompatible extension continuation", {
+              line: lineNumber,
+              text: raw,
+            });
+          this.checkExtension(combined, lineNumber);
+          this.lastContainer.extensions[this.lastKey] = combined;
+          continue;
+        }
         if (STRING_KEYS.has(this.lastKey) && startsQuote(stripped)) {
           const fragment = this.located(lineNumber, raw, () => parseAdjacentStrings(stripped));
           assertStringLength(fragment, lineNumber, this.limits.maxStringLength);
@@ -650,7 +708,13 @@ export class Parser {
           fieldLine.slice(tolerantQuotedKey.end);
       }
 
-      const { key, value } = this.located(lineNumber, raw, () => parseFieldLine(fieldLine));
+      const modern = this.doc.specVersion === "1.2";
+      const replacement = modern
+        ? /^[ \t]*([A-Za-z0-9_-]+)[ \t]*::([^\n]*)$/.exec(fieldLine)
+        : null;
+      const { key, value } = replacement
+        ? { key: replacement[1] as string, value: trimWsp(replacement[2] as string) }
+        : this.located(lineNumber, raw, () => parseFieldLine(fieldLine));
       const scope: Scope =
         this.currentGroup === undefined
           ? "header"
@@ -668,6 +732,26 @@ export class Parser {
       const seen =
         scope === "header" ? this.seenHeader : scope === "entry" ? this.seenEntry : this.seenGroup;
 
+      if (modern) {
+        if (
+          seen.has(key) ||
+          (replacement && key !== "format" && (scope === "header" || !GROUP_KEYS.has(key)))
+        )
+          this.fail("duplicate field or forbidden operator", lineNumber, raw);
+        container.operations ??= Object.create(null) as NonNullable<Container["operations"]>;
+        container.operations[key] = replacement ? (value ? "replace" : "clear") : "assign";
+        if (!value || key === "format") {
+          if (value) {
+            if (value !== "plain" && value !== "mf1" && value !== "mf2")
+              throw new CliffParseError("invalid format", { line: lineNumber, text: raw });
+            container.format = value;
+          }
+          seen.add(key);
+          this.lastKey = null;
+          this.lastContainer = null;
+          continue;
+        }
+      }
       if (!allowed.has(key) && !key.startsWith("x-")) {
         this.fail(
           `unknown ${scope} key '${key}'; known keys: ${[...allowed].sort().join(", ")}`,
@@ -731,7 +815,10 @@ export class Parser {
 
       let parsed: string | string[] | number;
       if (key.startsWith("x-")) {
-        parsed = this.located(lineNumber, raw, () => parseExtensionValue(value));
+        parsed = this.located(lineNumber, raw, () =>
+          modern ? canonicalExtension(value) : parseExtensionValue(value),
+        );
+        if (modern) this.checkExtension(parsed, lineNumber);
       } else if (this.tolerant) {
         parsed = this.located(lineNumber, raw, () =>
           this.parseTolerantValue(value, key, lineNumber),
@@ -742,7 +829,7 @@ export class Parser {
       if (typeof parsed === "string") {
         assertStringLength(parsed, lineNumber, this.limits.maxStringLength);
       }
-      if (key === "emotion" && Array.isArray(parsed) && parsed.length === 0) {
+      if (!modern && key === "emotion" && Array.isArray(parsed) && parsed.length === 0) {
         this.fail("emotion list must contain at least one tag", lineNumber, raw, "syntax");
       }
       if (Array.isArray(parsed) && parsed.length > this.limits.maxListItems) {
@@ -760,6 +847,24 @@ export class Parser {
     if (!this.seenVersion) {
       throw new CliffParseError("empty file");
     }
+    if (this.doc.specVersion === "1.0") {
+      const names = [
+        this.doc.header.namespace,
+        this.doc.header.clan,
+        ...this.doc.groups.flatMap((g) => [...g.path.split("."), ...g.entries.map((e) => e.id)]),
+      ];
+      if (names.some((name) => name && !/^[a-z][a-z0-9-]*$/.test(name)))
+        throw new CliffParseError("invalid CLIFF 1.0 name");
+    }
+    if (this.doc.specVersion === "1.2") {
+      const groups = new Map(this.doc.groups.map((group) => [group.path, group]));
+      for (const group of this.doc.groups)
+        for (const entry of group.entries) {
+          const { context } = resolveEntry(this.doc, group, entry, groups);
+          if (context !== undefined)
+            assertStringLength(context, entry.line, this.limits.maxStringLength);
+        }
+    }
     return this.doc;
   }
 
@@ -773,6 +878,7 @@ export class Parser {
     }
     const group: CliffGroup = {
       path,
+      ...(this.doc.specVersion === "1.2" ? { marker: this.lines[line - 1] as string } : {}),
       line,
       emotion: [],
       entries: [],
@@ -787,6 +893,18 @@ export class Parser {
   }
 
   private parseVersionLine(line: number, raw: string, body: string): void {
+    const spelling = trimWsp(body);
+    if (
+      spelling === "CLIFF 1.2" ||
+      (this.tolerant && ["cliff 1.2", "CLIFF 1.2.0"].includes(spelling))
+    ) {
+      this.doc.specVersion = "1.2";
+      if (spelling !== "CLIFF 1.2")
+        this.correct(line, "version", "fixed version", spelling, "CLIFF 1.2");
+      // All remaining repairs are optional. Keep the protected grammar strict.
+      this.tolerant = false;
+      return;
+    }
     if (this.tolerant) {
       const tolerant = TOLERANT_VERSION_RE.exec(body);
       if (tolerant !== null) {
@@ -794,7 +912,7 @@ export class Parser {
         const minor = declared.split(".").slice(0, 2).join(".");
         if (minor !== "1.0" && minor !== "1.1") {
           throw new UnsupportedSpecVersion(
-            `unsupported CLIFF version '${minor}'; this implementation implements 1.0, 1.1`,
+            `unsupported CLIFF version '${minor}'; this implementation implements 1.0, 1.1, 1.2`,
             { declared: minor, supported: SUPPORTED_VERSIONS, line, text: raw },
           );
         }
@@ -821,12 +939,12 @@ export class Parser {
     if (unsupported !== null) {
       const declared = unsupported[1] as string;
       throw new UnsupportedSpecVersion(
-        `unsupported CLIFF version '${declared}'; this implementation implements 1.0, 1.1`,
+        `unsupported CLIFF version '${declared}'; this implementation implements 1.0, 1.1, 1.2`,
         { declared, supported: SUPPORTED_VERSIONS, line, text: raw },
       );
     }
     throw new CliffParseError(
-      "version line 'CLIFF 1.1' must be the first non-blank, non-comment line",
+      "a supported CLIFF version line must be the first non-blank, non-comment line",
       { line, text: raw },
     );
   }
@@ -1128,6 +1246,19 @@ export class Parser {
     const combined = current + fragment;
     assertStringLength(combined, line, this.limits.maxStringLength);
     this.setValue(container, key, this.scopeOf(container), combined);
+  }
+
+  private checkExtension(value: string, line: number) {
+    assertStringLength(value, line, this.limits.maxStringLength);
+    if (value.startsWith("[")) {
+      const observed = parseGenericList(value).length;
+      if (observed > this.limits.maxListItems)
+        throw new CliffLimitError("extension exceeds list limit", {
+          limit: "maxListItems",
+          observed,
+          line,
+        });
+    }
   }
 
   private appendList(container: Container, key: string, items: string[], line: number): void {

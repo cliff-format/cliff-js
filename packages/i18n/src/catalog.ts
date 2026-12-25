@@ -5,11 +5,8 @@ import {
   canonicalId,
   createDocument,
   createExtensions,
-  effectiveContext,
-  effectiveEmotion,
-  effectiveMaxWidth,
-  effectiveType,
   isName,
+  resolveEntry,
   serialize,
   type ValidationIssue,
   validateDocument,
@@ -61,9 +58,7 @@ function recordFrom(document: CliffDocument, group: CliffGroup, entry: CliffEntr
   const clan = document.header.clan;
   const groupPath = group.path;
   const canonical = canonicalId(namespace, clan, groupPath, entry.id);
-  const type = effectiveType(entry, group);
-  const context = effectiveContext(entry, group);
-  const maxWidth = effectiveMaxWidth(entry, group);
+  const { type, context, maxWidth, emotion, format } = resolveEntry(document, group, entry);
   return {
     canonical,
     namespace,
@@ -79,7 +74,8 @@ function recordFrom(document: CliffDocument, group: CliffGroup, entry: CliffEntr
     source: entry.source ?? "",
     ...(entry.target === undefined ? {} : { target: entry.target }),
     ...(type === undefined ? {} : { type }),
-    emotion: effectiveEmotion(entry, group),
+    emotion,
+    ...(format === undefined ? {} : { format }),
     ...(entry.status === undefined ? {} : { status: entry.status }),
     ...(context === undefined ? {} : { context }),
     ...(maxWidth === undefined ? {} : { maxWidth }),
@@ -88,6 +84,12 @@ function recordFrom(document: CliffDocument, group: CliffGroup, entry: CliffEntr
     extensions: { ...entry.extensions },
     ...(document.path === undefined ? {} : { filePath: document.path }),
   };
+}
+
+function current(record: MessageRecord): MessageRecord {
+  return record.document.specVersion === "1.2"
+    ? recordFrom(record.document, record.groupRef, record.entry)
+    : record;
 }
 
 export class Catalog implements EntryIdCatalogContext {
@@ -140,11 +142,16 @@ export class Catalog implements EntryIdCatalogContext {
         if (localeMap.has(record.canonical)) {
           throw new CliffDuplicateEntryError(record.canonical, locale);
         }
-        this.indexRecord(record, localeMap);
         added.push(record);
       }
     }
 
+    const seen = new Set<string>();
+    for (const record of added) {
+      if (seen.has(record.canonical)) throw new CliffDuplicateEntryError(record.canonical, locale);
+      seen.add(record.canonical);
+    }
+    for (const record of added) this.indexRecord(record, localeMap);
     this.documentsList.push(document);
     this.namespaceSet.add(document.header.namespace);
     this.clanSet.add(document.header.clan);
@@ -187,6 +194,10 @@ export class Catalog implements EntryIdCatalogContext {
       reference: draft.reference ? [...draft.reference] : [],
       extensions: draft.extensions ? { ...draft.extensions } : createExtensions(),
     };
+    if (draft.format) {
+      if (document.specVersion !== "1.2") throw new CliffI18nError("format requires CLIFF 1.2");
+      entry.format = draft.format;
+    }
     if (draft.source !== undefined) entry.source = draft.source;
     if (draft.target !== undefined) entry.target = draft.target;
     if (draft.type !== undefined) entry.type = draft.type;
@@ -231,7 +242,7 @@ export class Catalog implements EntryIdCatalogContext {
     );
     if (existing !== undefined) return existing;
 
-    const document = createDocument("1.1");
+    const document = createDocument("1.2");
     document.header.namespace = parts.namespace;
     document.header.clan = parts.clan;
     document.header.sourceLanguage = parts.sourceLanguage;
@@ -268,11 +279,12 @@ export class Catalog implements EntryIdCatalogContext {
   }
 
   recordForCanonical(canonical: string): MessageRecord | undefined {
-    return this.byCanonical.get(canonical)?.[0];
+    const record = this.byCanonical.get(canonical)?.[0];
+    return record && current(record);
   }
 
   recordsForCanonical(canonical: string): readonly MessageRecord[] {
-    return this.byCanonical.get(canonical) ?? [];
+    return this.byCanonical.get(canonical)?.map(current) ?? [];
   }
 
   suffixMatches(suffix: string): readonly string[] {
@@ -280,7 +292,8 @@ export class Catalog implements EntryIdCatalogContext {
   }
 
   record(canonical: string, locale: string): MessageRecord | undefined {
-    return this.byLocale.get(normalizeLocale(locale))?.get(canonical);
+    const record = this.byLocale.get(normalizeLocale(locale))?.get(canonical);
+    return record && current(record);
   }
 
   selectRecord(
@@ -288,7 +301,7 @@ export class Catalog implements EntryIdCatalogContext {
     localeChain: readonly string[],
     sourceLanguage?: string,
   ): MessageRecord | undefined {
-    const records = this.byCanonical.get(canonical);
+    const records = this.byCanonical.get(canonical)?.map(current);
     if (records === undefined) return undefined;
     for (const tag of localeChain) {
       const found = records.find(
@@ -382,7 +395,7 @@ export class Catalog implements EntryIdCatalogContext {
 
   allRecords(): MessageRecord[] {
     const records: MessageRecord[] = [];
-    for (const group of this.byCanonical.values()) records.push(...group);
+    for (const group of this.byCanonical.values()) records.push(...group.map(current));
     return records;
   }
 
@@ -438,6 +451,24 @@ export class Catalog implements EntryIdCatalogContext {
 
   locales(): string[] {
     return [...this.localeSet].sort();
+  }
+
+  inheritedGroup(namespace: string, clan: string, path: string) {
+    for (const doc of this.documentsList) {
+      if (doc.header.namespace !== namespace || doc.header.clan !== clan) continue;
+      let type: string | undefined;
+      let emotion: string[] = [];
+      const groups = new Map(doc.groups.map((g) => [g.path, g]));
+      const parts = path.split(".");
+      for (let n = doc.specVersion === "1.2" ? 1 : parts.length; n <= parts.length; n++) {
+        const g = groups.get(parts.slice(0, n).join("."));
+        if (!g) continue;
+        type = g.operations?.type === "clear" ? undefined : (g.type ?? type);
+        emotion = g.operations?.emotion === "clear" ? [] : g.emotion.length ? g.emotion : emotion;
+      }
+      return { type, emotion };
+    }
+    return undefined;
   }
 
   findGroup(namespace: string, clan: string, groupPath: string): CliffGroup | undefined {

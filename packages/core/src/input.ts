@@ -8,7 +8,7 @@ export interface NormalizedInput {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function normalizeInput(
   input: string | Uint8Array,
