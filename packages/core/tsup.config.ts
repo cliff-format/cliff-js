@@ -9,6 +9,7 @@ export default defineConfig({
   target: "es2022",
   platform: "neutral",
   external: [],
+  noExternal: ["@messageformat/parser", "messageformat", "moo"],
   outExtension({ format }) {
     return { js: format === "cjs" ? ".cjs" : ".js" };
   },

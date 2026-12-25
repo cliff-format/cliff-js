@@ -47,3 +47,41 @@ export function displayWidth(text: string): number {
   }
   return total;
 }
+
+/** Omit outputs when the target is absent. A missing sample denotes an unknown output. */
+export function checkRenderedWidth(
+  limit: number | undefined,
+  outputs: readonly (string | undefined)[] | undefined,
+  { covered = false, tabSize }: { covered?: boolean; tabSize?: number } = {},
+) {
+  if (limit === undefined || outputs === undefined)
+    return { status: "not-applicable", cells: undefined } as const;
+  if (tabSize !== undefined && (!Number.isSafeInteger(tabSize) || tabSize <= 0))
+    throw new RangeError("tabSize must be positive");
+  let widest: number | undefined;
+  for (const output of outputs) {
+    if (output === undefined || (output.includes("\t") && tabSize === undefined)) {
+      covered = false;
+      continue;
+    }
+    for (const line of output.split(/\r\n?|\n/)) {
+      let cells = 0;
+      for (const [i, part] of line.split("\t").entries()) {
+        if (i && tabSize) cells += tabSize - (cells % tabSize);
+        cells += displayWidth(part);
+      }
+      widest = Math.max(widest ?? 0, cells);
+    }
+  }
+  return {
+    status:
+      widest === undefined
+        ? "incomplete"
+        : widest > limit
+          ? "fail"
+          : covered
+            ? "pass"
+            : "incomplete",
+    cells: widest,
+  } as const;
+}

@@ -1,7 +1,7 @@
 {
   "name": "@cliff-format/core",
-  "version": "0.2.1",
-  "description": "Browser-first CLIFF 1.0/1.1 parser, serializer and validator",
+  "version": "0.3.0",
+  "description": "Browser-first CLIFF 1.0/1.1/1.2 parser, serializer and validator",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -56,5 +56,9 @@
   "homepage": "https://github.com/cliff-format/cliff-js#readme",
   "bugs": {
     "url": "https://github.com/cliff-format/cliff-js/issues"
+  },
+  "devDependencies": {
+    "@messageformat/parser": "5.2.0",
+    "messageformat": "4.1.0"
   }
 }

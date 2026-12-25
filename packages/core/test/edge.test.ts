@@ -32,7 +32,7 @@ function withEntry(extra: string): string {
 
 describe("strict parser errors", () => {
   it("rejects unsupported and missing versions", () => {
-    expect(() => parse(base.replace("CLIFF 1.1", "CLIFF 1.2"))).toThrow(UnsupportedSpecVersion);
+    expect(() => parse(base.replace("CLIFF 1.1", "CLIFF 1.3"))).toThrow(UnsupportedSpecVersion);
     expect(() => parse(base.replace("CLIFF 1.1", "cliff 1.1"))).toThrow(CliffParseError);
     expect(() => parse("")).toThrow(CliffParseError);
   });
@@ -113,7 +113,7 @@ describe("serializer", () => {
     expect(output).toContain('dependency: ["a", "b"]');
     expect(output.indexOf("x-a:")).toBeLessThan(output.indexOf("x-b:"));
     expect(output).toContain('reference: ["src/a.ts:1"]');
-    expect(serialize(document, { version: "1.0" }).startsWith("CLIFF 1.0\n")).toBe(true);
+    expect(() => serialize(document, { version: "1.0" })).toThrow();
   });
 
   it("rejects unrepresentable values", () => {

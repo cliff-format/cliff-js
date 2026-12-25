@@ -1,6 +1,7 @@
 import {
   type CliffEntry,
   CliffValidationError,
+  checkRenderedWidth,
   displayWidth,
   hasErrors,
   validateDocument,
@@ -48,6 +49,7 @@ export class MessageBuilderImpl {
   private targetText: string | undefined;
   private targetParams: Params = {};
   private extraParams: Params = {};
+  private dialect: "plain" | "mf1" | "mf2" | undefined;
   private typeTag: TypeTag | undefined;
   private inheritType = false;
   private emotionTags: EmotionTag[] = [];
@@ -69,6 +71,11 @@ export class MessageBuilderImpl {
     if (typeof text !== "string") throw new TypeError("source text must be a string");
     this.sourceText = text;
     this.sourceParams = { ...this.sourceParams, ...params };
+    return this;
+  }
+
+  format(dialect: "plain" | "mf1" | "mf2"): MessageBuilderImpl {
+    this.dialect = dialect;
     return this;
   }
 
@@ -196,7 +203,7 @@ export class MessageBuilderImpl {
     if (!this.inheritType) return undefined;
     const group = this.i18n
       .getCatalog()
-      .findGroup(resolved.namespace, resolved.clan, resolved.group);
+      .inheritedGroup(resolved.namespace, resolved.clan, resolved.group);
     if (group?.type === undefined) {
       throw new CliffMissingMetadataError(
         resolved.canonical,
@@ -224,7 +231,7 @@ export class MessageBuilderImpl {
   private groupEmotion(resolved: ResolvedEntryId): string[] {
     const group = this.i18n
       .getCatalog()
-      .findGroup(resolved.namespace, resolved.clan, resolved.group);
+      .inheritedGroup(resolved.namespace, resolved.clan, resolved.group);
     return group?.emotion ? [...group.emotion] : [];
   }
 
@@ -280,6 +287,7 @@ export class MessageBuilderImpl {
         ...(this.sourceText === undefined ? {} : { source: this.sourceText }),
         ...(this.targetText === undefined ? {} : { target: this.targetText }),
         ...(this.typeTag === undefined ? {} : { type: this.typeTag }),
+        ...(this.dialect ? { format: this.dialect } : {}),
         emotion: this.emotionTags,
         status,
         ...(this.contextText === undefined ? {} : { context: this.contextText }),
@@ -298,10 +306,20 @@ export class MessageBuilderImpl {
     maxWidth: number,
     resolved: ResolvedEntryId,
     locale: string,
+    modern: boolean,
   ): void {
     const policy = this.i18n.enforceMaxWidth;
     if (policy === "off") return;
-    const cells = displayWidth(text);
+    const cells = modern ? checkRenderedWidth(maxWidth, [text]).cells : displayWidth(text);
+    if (cells === undefined) {
+      this.diagnose(
+        "width-incomplete",
+        "warning",
+        "Tab stops are required to measure the target",
+        resolved,
+      );
+      return;
+    }
     if (cells <= maxWidth) return;
     const message = `rendered display width ${cells} cells exceeds max-width ${maxWidth} for "${resolved.canonical}" in "${locale}"`;
     if (policy === "error") {
@@ -333,20 +351,28 @@ export class MessageBuilderImpl {
     const template = target ?? record.source;
     const formatLocale = target !== undefined ? record.locale : record.sourceLanguage;
     const values = this.mergedParams(params);
-    const maxWidth = this.maxWidthCells ?? record.maxWidth;
+    const modern = record.document.specVersion === "1.2";
+    const maxWidth =
+      modern && target === undefined ? undefined : (this.maxWidthCells ?? record.maxWidth);
     if (parts) {
-      const result = this.i18n.formatToParts(template, values, { locale: formatLocale });
+      const result = this.i18n.formatToParts(template, values, {
+        locale: formatLocale,
+        ...(record.format ? { dialect: record.format } : {}),
+      });
       if (maxWidth !== undefined) {
         const text = result
           .filter((part) => part.type !== "markup")
           .map((part) => (part.type === "literal" ? part.value : part.value))
           .join("");
-        this.checkWidth(text, maxWidth, resolved, formatLocale);
+        this.checkWidth(text, maxWidth, resolved, formatLocale, modern);
       }
       return result;
     }
-    const text = this.i18n.format(template, values, { locale: formatLocale });
-    if (maxWidth !== undefined) this.checkWidth(text, maxWidth, resolved, formatLocale);
+    const text = this.i18n.format(template, values, {
+      locale: formatLocale,
+      ...(record.format ? { dialect: record.format } : {}),
+    });
+    if (maxWidth !== undefined) this.checkWidth(text, maxWidth, resolved, formatLocale, modern);
     return text;
   }
 
@@ -505,6 +531,13 @@ export class MessageBuilderImpl {
     };
     if (this.sourceText !== undefined) entry.source = this.sourceText;
     if (this.targetText !== undefined) entry.target = this.targetText;
+    if (this.dialect) {
+      if (record.document.specVersion !== "1.2")
+        throw new CliffI18nError("format requires CLIFF 1.2");
+      entry.format = this.dialect;
+      if (entry.operations) entry.operations.format = "assign";
+      record.format = this.dialect;
+    }
     if (this.typeTag !== undefined) entry.type = this.typeTag;
     if (this.emotionTags.length > 0) entry.emotion = [...this.emotionTags];
     if (this.contextText !== undefined) entry.context = this.contextText;

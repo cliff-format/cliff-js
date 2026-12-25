@@ -69,7 +69,7 @@ describe("parser coverage", () => {
 
   it("covers tolerant markup and unsupported versions", () => {
     expect(() => parseTolerant(base + "\n</terms>\n")).toThrow(CliffParseError);
-    expect(() => parseTolerant(base.replace("CLIFF 1.1", "CLIFF 1.2"))).toThrow(CliffParseError);
+    expect(() => parseTolerant(base.replace("CLIFF 1.1", "CLIFF 1.3"))).toThrow(CliffParseError);
   });
 
   it("covers list limits and duplicate canonical ids", () => {

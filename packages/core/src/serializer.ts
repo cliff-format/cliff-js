@@ -1,6 +1,9 @@
-import { CliffModelError } from "./errors.js";
+import { CliffModelError, CliffValidationError } from "./errors.js";
 import { isName, isWellFormedString } from "./identifiers.js";
 import type { CliffDocument, CliffEntry, CliffGroup, CliffHeader, SpecVersion } from "./model.js";
+import { type Declarations, hasErrors } from "./model.js";
+import { canonicalExtension, parse } from "./parser.js";
+import { validateDocument } from "./validator.js";
 
 function assertRepresentable(value: string): void {
   if (!isWellFormedString(value)) {
@@ -52,6 +55,19 @@ function extensionLines(extensions: Record<string, string>): string[] {
     });
 }
 
+function declarations(scope: Declarations, fields: Record<string, string | undefined>): string[] {
+  const output: string[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    const op = scope.operations?.[key];
+    if (op === "clear") {
+      if (value !== undefined) throw new CliffModelError("clear conflicts with value");
+      output.push(key + "::");
+    } else if (value !== undefined) output.push(key + (op === "replace" ? ":: " : ": ") + value);
+    else if (op && key !== "target") throw new CliffModelError("missing declared value: " + key);
+  }
+  return output;
+}
+
 function headerLines(header: CliffHeader, version: SpecVersion): string[] {
   const lines = [`CLIFF ${version}`];
   lines.push(`namespace: ${header.namespace}`);
@@ -60,24 +76,32 @@ function headerLines(header: CliffHeader, version: SpecVersion): string[] {
   lines.push(`target-language: ${header.targetLanguage}`);
   if (header.version !== undefined) lines.push(`version: ${quote(header.version)}`);
   if (header.variant !== "standard") lines.push(`variant: ${header.variant}`);
+  lines.push(...declarations(header, { format: header.format }));
   if (header.title !== undefined) lines.push(`title: ${quote(header.title)}`);
   if (header.info !== undefined) lines.push(`info: ${quote(header.info)}`);
   if (header.standard !== undefined) lines.push(`standard: ${quote(header.standard)}`);
-  if (header.dependency.length > 0) lines.push(`dependency: ${quotedList(header.dependency)}`);
+  if (header.dependency.length > 0 || header.operations?.dependency)
+    lines.push(`dependency: ${quotedList(header.dependency)}`);
   lines.push(...extensionLines(header.extensions));
   return lines;
 }
 
 function entryLines(entry: CliffEntry): string[] {
   const lines = [`<${entry.id}>`];
-  if (entry.source !== undefined) lines.push(`source: ${quote(entry.source)}`);
-  if (entry.target !== undefined) lines.push(`target: ${quote(entry.target)}`);
-  if (entry.type !== undefined) lines.push(`type: ${entry.type}`);
-  if (entry.emotion.length > 0) lines.push(`emotion: ${bareList(entry.emotion)}`);
-  if (entry.status !== undefined) lines.push(`status: ${entry.status}`);
-  if (entry.context !== undefined) lines.push(`context: ${quote(entry.context)}`);
-  if (entry.maxWidth !== undefined) lines.push(`max-width: ${entry.maxWidth}`);
-  if (entry.reference.length > 0) lines.push(`reference: ${quotedList(entry.reference)}`);
+  lines.push(
+    ...declarations(entry, {
+      format: entry.format,
+      source: entry.source === undefined ? undefined : quote(entry.source),
+      target: entry.target === undefined ? undefined : quote(entry.target),
+      type: entry.type,
+      emotion: entry.emotion.length ? bareList(entry.emotion) : undefined,
+      status: entry.status,
+      context: entry.context === undefined ? undefined : quote(entry.context),
+      "max-width": entry.maxWidth?.toString(),
+    }),
+  );
+  if (entry.reference.length > 0 || entry.operations?.reference)
+    lines.push(`reference: ${quotedList(entry.reference)}`);
   if (entry.reviewer !== undefined) lines.push(`reviewer: ${quote(entry.reviewer)}`);
   lines.push(...extensionLines(entry.extensions));
   return lines;
@@ -85,10 +109,15 @@ function entryLines(entry: CliffEntry): string[] {
 
 function groupLines(group: CliffGroup): string[] {
   const lines = [`[${group.path}]`];
-  if (group.context !== undefined) lines.push(`context: ${quote(group.context)}`);
-  if (group.type !== undefined) lines.push(`type: ${group.type}`);
-  if (group.emotion.length > 0) lines.push(`emotion: ${bareList(group.emotion)}`);
-  if (group.maxWidth !== undefined) lines.push(`max-width: ${group.maxWidth}`);
+  lines.push(
+    ...declarations(group, {
+      format: group.format,
+      context: group.context === undefined ? undefined : quote(group.context),
+      type: group.type,
+      emotion: group.emotion.length ? bareList(group.emotion) : undefined,
+      "max-width": group.maxWidth?.toString(),
+    }),
+  );
   lines.push(...extensionLines(group.extensions));
   for (const entry of group.entries) {
     lines.push("");
@@ -103,10 +132,30 @@ export interface SerializeOptions {
 
 export function serialize(document: CliffDocument, options: SerializeOptions = {}): string {
   const version = options.version ?? document.specVersion ?? "1.1";
+  if (version !== document.specVersion && (version === "1.2" || document.specVersion === "1.2"))
+    throw new CliffModelError("explicit message migration required");
+  if (
+    version !== "1.2" &&
+    [document.header, ...document.groups.flatMap((g) => [g, ...g.entries])].some(
+      (x) => x.operations || x.format !== undefined,
+    )
+  )
+    throw new CliffModelError("legacy document has 1.2 declarations");
+  const issues = validateDocument(document);
+  if (hasErrors(issues)) throw new CliffValidationError(issues);
   const lines = headerLines(document.header, version);
   for (const group of document.groups) {
     lines.push("");
     lines.push(...groupLines(group));
   }
-  return lines.join("\n") + "\n";
+  const result =
+    lines
+      .map((line) => {
+        if (version !== "1.2" || !line.startsWith("x-")) return line;
+        const colon = line.indexOf(": ");
+        return line.slice(0, colon + 2) + canonicalExtension(line.slice(colon + 2));
+      })
+      .join("\n") + "\n";
+  parse(result);
+  return result;
 }
