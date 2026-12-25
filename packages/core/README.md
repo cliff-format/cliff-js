@@ -1,6 +1,6 @@
 # @cliff-format/core
 
-CLIFF 1.0 / 1.1 data model, parser, serializer and validator for JavaScript and TypeScript.
+CLIFF 1.0 / 1.1 / 1.2 data model, parser, serializer and validator for JavaScript and TypeScript.
 
 ## Install
 

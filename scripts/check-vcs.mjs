@@ -78,15 +78,23 @@ if (insideGit) {
     if (/【|】/.test(message)) fail("commit: Chinese footer brackets are not allowed");
   }
 
-  let branch = arg("--branch") ?? process.env.GITHUB_HEAD_REF ?? process.env.GITHUB_REF_NAME;
-  if (!branch) {
+  const tag = process.env.GITHUB_REF_TYPE === "tag";
+  if (
+    tag &&
+    process.env.GITHUB_REF_NAME !== `v${JSON.parse(readFileSync("package.json", "utf8")).version}`
+  ) {
+    fail("release tag must match the package version");
+  }
+  let branch =
+    arg("--branch") ?? (tag ? "" : process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME);
+  if (!branch && !tag) {
     try {
       branch = git(["branch", "--show-current"]);
     } catch {
       branch = "";
     }
   }
-  if (branch && branch !== "main" && branch !== "dev" && !branchPattern.test(branch)) {
+  if (branch && !["main", "dev", "v1.0", "v1.1"].includes(branch) && !branchPattern.test(branch)) {
     fail(`branch '${branch}' does not match '<type>/<english-slug>' or 'dev'`);
   }
   checkEnglish("branch", branch ?? "");

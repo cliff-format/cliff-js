@@ -46,7 +46,10 @@ describe("core parser", () => {
   });
 
   it("preserves a declared 1.0 version", () => {
-    const text = minimal.replace("CLIFF 1.1", "CLIFF 1.0");
+    const text = minimal
+      .replace("CLIFF 1.1", "CLIFF 1.0")
+      .replace("[Video]", "[video]")
+      .replace("<Resolution>", "<resolution>");
     const document = parse(text);
     expect(document.specVersion).toBe("1.0");
     expect(serialize(document).startsWith("CLIFF 1.0\n")).toBe(true);

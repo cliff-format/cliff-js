@@ -194,3 +194,15 @@ describe("builder methods", () => {
     expect(t("missing").fits()).toBe(true);
   });
 });
+
+it("uses the declared 1.2 dialect and preserves empty targets", () => {
+  const doc = cliff
+    .replace("1.1", "1.2")
+    .replace('target: "项目"', 'target: "Hi {name}"')
+    .replace('target: "宽"', 'target: ""');
+  const literal = tFor(makeI18n({ resources: [doc] }));
+  expect(literal("item").render({ name: "Ada" })).toBe("Hi {name}");
+  expect(literal("wide").render()).toBe("");
+  const dynamic = tFor(makeI18n({ resources: [doc.replace("[ui]", "[ui]\nformat: mf1")] }));
+  expect(dynamic("item").render({ name: "Ada" })).toBe("Hi Ada");
+});

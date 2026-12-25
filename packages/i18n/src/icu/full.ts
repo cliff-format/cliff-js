@@ -1,3 +1,4 @@
+import { prepareMf2 } from "@cliff-format/core";
 import { mf1ToMessage } from "@messageformat/icu-messageformat-1";
 import { MessageFormat } from "messageformat";
 import { analyzePlain, detectDialect } from "./detect.js";
@@ -33,13 +34,12 @@ function toIcuError(error: unknown): IcuError {
   return { type: "error", message: String(error) };
 }
 
-function compile(message: string, locale: string): Compiled {
-  const dialect = detectDialect(message);
+function compile(message: string, locale: string, dialect = detectDialect(message)): Compiled {
   if (dialect === "plain") return { kind: "plain", text: message };
   const formatter =
     dialect === "mf1"
       ? (mf1ToMessage(locale, message) as unknown as Formatter)
-      : (new MessageFormat(locale, message) as unknown as Formatter);
+      : (new MessageFormat(locale, prepareMf2(message)) as unknown as Formatter);
   return { kind: "message", formatter };
 }
 
@@ -89,12 +89,16 @@ function normalizeParts(parts: readonly unknown[]): MessagePart[] {
 export function createFullIcu(): IcuRuntime {
   const cache = new Map<string, Compiled | { kind: "error"; error: IcuError }>();
 
-  const get = (message: string, locale: string): Compiled | { kind: "error"; error: IcuError } => {
-    const cacheKey = `${locale}\u0000${message}`;
+  const get = (
+    message: string,
+    locale: string,
+    dialect = detectDialect(message),
+  ): Compiled | { kind: "error"; error: IcuError } => {
+    const cacheKey = dialect + "\u0000" + `${locale}\u0000${message}`;
     const cached = cache.get(cacheKey);
     if (cached !== undefined) return cached;
     try {
-      const compiled = compile(message, locale);
+      const compiled = compile(message, locale, dialect);
       cache.set(cacheKey, compiled);
       return compiled;
     } catch (error) {
@@ -110,7 +114,7 @@ export function createFullIcu(): IcuRuntime {
     values: Record<string, unknown>,
     _options: IcuFormatOptions = {},
   ): IcuFormatResult => {
-    const compiled = get(message, locale);
+    const compiled = get(message, locale, _options?.dialect);
     if (compiled.kind === "error") return { text: message, errors: [compiled.error] };
     if (compiled.kind === "plain") return { text: compiled.text, errors: [] };
 
@@ -143,7 +147,7 @@ export function createFullIcu(): IcuRuntime {
       return formatResult(message, locale, values, options);
     },
     formatToParts(message, locale, values, _options): IcuPartsResult {
-      const compiled = get(message, locale);
+      const compiled = get(message, locale, _options?.dialect);
       if (compiled.kind === "error") {
         return {
           parts: [{ type: "literal", value: message }],
