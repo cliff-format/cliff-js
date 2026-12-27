@@ -26,7 +26,7 @@ function checkEnglish(label, text) {
 
 function checkSubject(label, subject) {
   if (!subjectPattern.test(subject)) {
-    fail(`${label}: does not match '[AI] type(scope): English description'`);
+    fail(`${label}: does not match 'type(scope): English description'`);
   }
   if (subject.endsWith(".")) fail(`${label}: subject must not end with a period`);
   checkEnglish(label, subject);
